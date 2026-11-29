@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import time
 import unittest
@@ -71,6 +72,12 @@ class BasePerforceTestCase(SpyAgency, SCMTestCase):
     #: The local p4d process.
     p4d_process: ClassVar[subprocess.Popen[str]]
 
+    #: The P4PORT of the local p4d server.
+    #:
+    #: Version Added:
+    #:     7.0.7
+    p4_port: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         """Set up the test case class.
@@ -89,9 +96,17 @@ class BasePerforceTestCase(SpyAgency, SCMTestCase):
         shutil.copytree(p4_repo, local_repo_path)
         cls.local_repo_path = local_repo_path
 
+        # Let the OS pick a free port, so that test classes can run in
+        # parallel (such as with pytest-xdist).
+        with socket.socket() as s:
+            s.bind(('localhost', 0))
+            port = s.getsockname()[1]
+
+        cls.p4_port = f'localhost:{port}'
+
         if has_p4d:
             cls.p4d_process = subprocess.Popen(
-                ['p4d', '-p', '61666', '-r', local_repo_path],
+                ['p4d', '-p', str(port), '-r', local_repo_path],
                 text=True,
             )
 
@@ -101,9 +116,14 @@ class BasePerforceTestCase(SpyAgency, SCMTestCase):
             elapsed = 0.0
 
             while elapsed < timeout:
+                if cls.p4d_process.poll() is not None:
+                    # p4d exited, likely because another process took the
+                    # port. Fail now rather than talk to someone else's p4d.
+                    raise RuntimeError('p4d exited during startup')
+
                 try:
                     result = subprocess.run(
-                        ['p4', '-p', 'localhost:61666', 'info'],
+                        ['p4', '-p', cls.p4_port, 'info'],
                         capture_output=True,
                         timeout=1.0,
                         check=True,
@@ -146,7 +166,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
 
         self.repository = self.create_repository(
             name='localhost',
-            path='localhost:61666',
+            path=self.p4_port,
             username='guest',
             password='guest12345',
             encoding='none',
@@ -225,7 +245,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
             self.assertEqual(p4.charset, 'utf8')
 
             self.assertIsInstance(p4.port, str)
-            self.assertEqual(p4.port, 'localhost:61666')
+            self.assertEqual(p4.port, self.p4_port)
 
             # Perforce will set a default for the host and client. They'll
             # be the same. We don't care what they are, just that they're
@@ -392,7 +412,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
     def test_encoding(self) -> None:
         """Testing PerforceTool.get_changeset with a specified encoding"""
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             username='guest',
             tool_name='Perforce',
             encoding='utf8')
@@ -416,7 +436,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
         from a bad password
         """
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             tool_name='Perforce',
             username='samwise',
             password='bogus',
@@ -435,7 +455,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
         from a missing password
         """
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             tool_name='Perforce',
             username='samwise',
             encoding='none')
@@ -455,7 +475,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
         from an expired password
         """
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             tool_name='Perforce',
             username='pending-user',
             password='temp12345',
@@ -517,7 +537,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
     def test_custom_host(self) -> None:
         """Testing Perforce client initialization with a custom P4HOST"""
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             username='guest',
             password='guest12345',
             tool_name='Perforce',
@@ -535,7 +555,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
     def test_ticket_login(self) -> None:
         """Testing Perforce with ticket-based logins"""
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             tool_name='Perforce',
             username='samwise',
             password='bogus')
@@ -572,7 +592,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
         expiring
         """
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             tool_name='Perforce',
             username='samwise',
             password='bogus')
@@ -606,7 +626,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
         """Testing Perforce with ticket-based logins without a valid ticket
         """
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             tool_name='Perforce',
             username='samwise',
             password='bogus')
@@ -636,7 +656,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
         different user
         """
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             tool_name='Perforce',
             username='samwise',
             password='bogus')
@@ -669,7 +689,7 @@ class PerforceTests(DiffParserTestingMixin, BasePerforceTestCase):
     def test_ticket_login_with_local_site(self) -> None:
         """Testing Perforce with ticket-based logins with Local Sites"""
         repo = self.create_repository(
-            path='localhost:61666',
+            path=self.p4_port,
             tool_name='Perforce',
             username='samwise',
             password='bogus',
@@ -889,7 +909,7 @@ class PerforceStunnelTests(BasePerforceTestCase):
 
         cert = os.path.join(os.path.dirname(__file__),
                             '..', 'testdata', 'stunnel.pem')
-        self.proxy = STunnelProxy('localhost:61666')
+        self.proxy = STunnelProxy(self.p4_port)
         self.proxy.start_server(cert)
 
         # Find an available port to listen on
