@@ -13,6 +13,14 @@ from reviewboard.testing.testcase import TestCase
 class EMailSettingsFormTestCase(kgb.SpyAgency, TestCase):
     """Unit tests for reviewboard.admin.forms.EMailSettingsForm."""
 
+    def tearDown(self) -> None:
+        """Tear down the test case."""
+        # The form changes the cached siteconfig, which can break other tests
+        # depending on the execution order.
+        SiteConfiguration.objects.clear_cache()
+
+        super().tearDown()
+
     def test_save(self):
         """Testing EMailSettingsForm.save"""
         siteconfig = SiteConfiguration.objects.get_current()
