@@ -27,6 +27,8 @@ class TextMimetypeTests(kgb.SpyAgency, TestCase):
     fixtures = ['test_users']
 
     def setUp(self):
+        super().setUp()
+
         uploaded_file = SimpleUploadedFile(
             'test.txt',
             b'<p>This is a test</p>',
